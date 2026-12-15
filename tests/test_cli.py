@@ -342,11 +342,41 @@ def test_chart_unknown_and_ambiguous_instruments(env, capsys):
 
 
 def test_quotes(env, capsys):
+    env.fake.candles = data.daily_candles("295", "301.20")  # yesterday's close, then the session so far
     assert env.run("quote", "SBER", "LKOH") == 0
     out = capsys.readouterr().out
     assert f"301,20{RUB}" in out and f"6{NBSP}980,00{RUB}" in out
     deal = parse_ts(data.LAST_PRICES[0]["time"]).astimezone(MSK).strftime("%d.%m.%Y %H:%M:%S")
     assert deal in out  # the API's UTC time, shown in Moscow time
+    assert "За день" in out and "+2,10%" in out  # the last price against the close of the session before
+    env.fake.candles = data.daily_candles("310", "301.20")
+    assert env.run("quote", "SBER") == 0
+    assert "-2,84%" in capsys.readouterr().out
+    env.fake.candles = data.daily_candles("301.20")  # a first session has nothing before it
+    assert env.run("quote", "SBER") == 0
+    out = capsys.readouterr().out
+    line = next(line for line in out.splitlines() if "SBER" in line)
+    assert line.split(RUB)[1].split()[0] == "—"
+
+
+def test_quotes_json_names_the_move_of_the_day(env, capsys):
+    env.fake.candles = data.daily_candles("295", "0", "301.20")  # a zero price is bad data, not a session
+    assert env.run("quote", "SBER", "TMON_TQBR", "--json") == 0
+    sber, fund = json.loads(capsys.readouterr().out)  # as many objects as instruments asked for, in that order
+    assert (sber["ticker"], sber["class_code"], sber["name"]) == ("SBER", "TQBR", "Сбербанк")
+    assert (sber["type"], sber["currency"], sber["figi"]) == ("share", "RUB", data.SBER["figi"])
+    assert sber["uid"] == data.SBER["uid"] and sber["time"] == data.LAST_PRICES[0]["time"]
+    assert (sber["price"], sber["previous_close"], sber["change"], sber["change_pct"]) == (
+        "301.2",
+        "295",
+        "6.2",
+        "2.1017",
+    )
+    assert (fund["ticker"], fund["price"], fund["time"], fund["change_pct"]) == ("TMON", None, None, None)
+    env.fake.candles = data.daily_candles("301.20")
+    assert env.run("quote", "SBER", "--json") == 0
+    (only,) = json.loads(capsys.readouterr().out)
+    assert (only["price"], only["previous_close"], only["change"], only["change_pct"]) == ("301.2", None, None, None)
 
 
 def test_find(env, capsys):
@@ -355,6 +385,21 @@ def test_find(env, capsys):
     assert "НАЙДЕНО ПО ЗАПРОСУ «газ»: 2" in out and "GAZP" in out
     assert env.run("find", "SBER", "--kind", "bond") == 0
     assert "НАЙДЕНО ПО ЗАПРОСУ «SBER»: 0" in capsys.readouterr().out
+
+
+def test_find_json_lists_what_the_table_shows(env, capsys):
+    assert env.run("find", "газ", "--json") == 0
+    found = json.loads(capsys.readouterr().out)
+    assert [item["ticker"] for item in found] == ["GAZP", "GAZP"]  # the main board comes first
+    gazp = found[0]
+    assert (gazp["class_code"], gazp["name"], gazp["type"], gazp["api_trade"]) == ("TQBR", "Газпром", "share", True)
+    assert (gazp["figi"], gazp["uid"]) == (data.GAZP_TQBR["figi"], data.GAZP_TQBR["uid"])
+    assert env.run("find", "SBER", "--kind", "bond", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == []
+    assert env.run("find", "SBER", "--limit", "2", "--json") == 0
+    assert len(json.loads(capsys.readouterr().out)) == 2
+    assert env.run("find", "SBER", "--limit", "0", "--json") == 1
+    assert "≥ 1" in capsys.readouterr().err
 
 
 def test_bad_token_is_explained(no_token_env, capsys):

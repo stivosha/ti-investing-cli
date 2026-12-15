@@ -34,7 +34,7 @@ from .models import (
     kind_title,
     shown_kind,
 )
-from .service import STALE, Chart, Portfolio, Row, sort_rows
+from .service import STALE, Chart, Portfolio, Quote, Row, sort_rows
 from .values import MSK, UTC, to_msk
 
 MAX_NAME = 30
@@ -479,21 +479,40 @@ def render_pnl(
 # ---- market data ---------------------------------------------------------------------------------
 
 
-def render_quotes(items: Sequence[tuple[Instrument, Decimal | None, datetime | None]], pal: Palette) -> list[str]:
+def render_quotes(quotes: Sequence[Quote], pal: Palette) -> list[str]:
     body = []
-    for instrument, price, moment in items:
+    for quote in quotes:
+        instrument = quote.instrument
         body.append(
             [
                 Cell(instrument.ticker or instrument.figi, pal.bold),
                 Cell(instrument.name),
                 Cell(KIND_LABELS.get(shown_kind(instrument), instrument.kind)),
-                Cell(fmt_money(price, instrument.currency)),
-                Cell(moment.astimezone(MSK).strftime("%d.%m.%Y %H:%M:%S") if moment else DASH),
+                Cell(fmt_money(quote.price, instrument.currency)),
+                Cell(pal.paint(fmt_pct(quote.change_pct), pal.of_change(quote.change_pct))),
+                Cell(quote.time.astimezone(MSK).strftime("%d.%m.%Y %H:%M:%S") if quote.time else DASH),
             ]
         )
     return [pal.wrap("КОТИРОВКИ", BOLD)] + table(
-        ["Тикер", "Название", "Тип", "Цена", "Время (МСК)"], body, "<<<>>", pal
+        ["Тикер", "Название", "Тип", "Цена", "За день", "Время (МСК)"], body, "<<<>>>", pal
     )
+
+
+def search_to_json(found: Sequence[Instrument]) -> list[dict]:
+    """What ``ti find`` lists, one object per instrument; the currency is left out, as search results carry none."""
+    return [
+        {
+            "ticker": item.ticker or None,
+            "class_code": item.class_code or None,
+            "name": item.name or None,
+            "type": shown_kind(item),
+            "isin": item.isin or None,
+            "figi": item.figi or None,
+            "uid": item.uid or None,
+            "api_trade": item.api_trade,
+        }
+        for item in found
+    ]
 
 
 def render_search(query: str, found: Sequence[Instrument], pal: Palette, *, limit: int) -> list[str]:

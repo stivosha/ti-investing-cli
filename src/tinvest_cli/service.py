@@ -29,8 +29,9 @@ from .models import (
     kind_of,
     shown_kind,
 )
-from .values import UTC, parse_ts, plural, quantize
+from .values import UTC, iso, parse_ts, plural, quantize
 
+_PREVIOUS_SESSIONS = timedelta(days=60)  # how far back the close of the session before the last one is looked for
 _FIGI_RE = re.compile(r"^BBG[0-9A-Z]{9}$")
 _UID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 _TICKER_CLASS_RE = re.compile(r"^(?P<ticker>[^\s_:]+)[_:](?P<cls>\w+)$")
@@ -307,6 +308,46 @@ def _num(value: Decimal | None, decimals: int | None = None) -> str | None:
     if value is None:
         return None
     return f"{value if decimals is None else quantize(value, decimals):f}"
+
+
+@dataclass(frozen=True)
+class Quote:
+    """An instrument's last price and its move since the session before the last one closed."""
+
+    instrument: Instrument
+    price: Decimal | None
+    time: datetime | None
+    previous_close: Decimal | None = None
+
+    @property
+    def change(self) -> Decimal | None:
+        if self.price is None or self.previous_close is None:
+            return None
+        return self.price - self.previous_close
+
+    @property
+    def change_pct(self) -> Decimal | None:
+        """In percent since the previous close; None without a price or an earlier session to measure against."""
+        if self.price is None or not self.previous_close:
+            return None
+        return quantize((self.price / self.previous_close - Decimal(1)) * 100, 4)
+
+    def to_dict(self) -> dict:
+        item = self.instrument
+        return {
+            "ticker": item.ticker or None,
+            "class_code": item.class_code or None,
+            "name": item.name or None,
+            "type": shown_kind(item),
+            "currency": item.currency or None,
+            "figi": item.figi or None,
+            "uid": item.uid or None,
+            "price": _num(self.price),
+            "time": iso(self.time) if self.time else None,
+            "previous_close": _num(self.previous_close),
+            "change": _num(self.change),
+            "change_pct": _num(self.change_pct, 4),
+        }
 
 
 def sort_rows(rows: Iterable[Row], key: str, ascending: bool | None = None) -> list[Row]:
@@ -651,6 +692,30 @@ class TinkoffService:
                 if key:
                     result[str(key)] = record
         return result
+
+    def previous_close(self, instrument: Instrument) -> Decimal | None:
+        """The close of the session before the last one that traded: what a day's move is measured against.
+
+        The API has a close price of its own, but it will not do here: once a session is over, that price is already
+        the session's own, and for some instruments it is a day behind.
+        """
+        try:
+            now = datetime.now(UTC)
+            days = self.candles(instrument.ident, now - _PREVIOUS_SESSIONS, now, "1d")
+        except ApiError:  # a board without candles leaves the move unknown; the price is still shown
+            return None
+        closes = [candle.close for candle in days if candle.close > 0]  # a zero is bad data, not a price
+        return closes[-2] if len(closes) > 1 else None
+
+    def quotes(self, instruments: Sequence[Instrument]) -> list[Quote]:
+        """The last price of every instrument, in the order asked, each with the close of the session before."""
+        prices = self.last_prices(instrument.figi or instrument.uid for instrument in instruments)
+        with ThreadPoolExecutor(max_workers=self._workers) as pool:
+            closes = list(pool.map(self.previous_close, instruments))
+        return [
+            Quote(instrument, *(prices.get(instrument.figi) or prices.get(instrument.uid) or (None, None)), close)
+            for instrument, close in zip(instruments, closes, strict=True)
+        ]
 
     def candles(self, ident: str, start: datetime, end: datetime, interval: str) -> list[Candle]:
         parsed = [

@@ -41,6 +41,7 @@ from .views import (
     render_portfolio,
     render_quotes,
     render_search,
+    search_to_json,
 )
 
 EXAMPLES = """\
@@ -53,7 +54,7 @@ EXAMPLES = """\
   ti chart SBER -p 5d -i 15m     15-минутные свечи за 5 дней
   ti chart SBER --avg           со средней ценой покупки из счёта по умолчанию
   ti chart SBER -s candles --ma 20,50 --volume -p 6M
-  ti quote SBER LKOH             последние цены
+  ti quote SBER LKOH             последние цены и изменение за день
   ti find сбербанк               поиск инструмента
   ti custom add gold GLDRUB_TOM@9736,9706 --cash RUB=421.91
                                  свой портфель: позиции, которых не видно в API
@@ -339,12 +340,11 @@ def cmd_chart(app: App) -> int:
 def cmd_quote(app: App) -> int:
     service = app.service()
     instruments = [service.resolve(symbol) for symbol in app.args.symbols]
-    prices = service.last_prices(instrument.ident for instrument in instruments)
-    items = [
-        (instrument, *(prices.get(instrument.figi) or prices.get(instrument.uid) or (None, None)))
-        for instrument in instruments
-    ]
-    app.emit(render_quotes(items, app.pal))
+    quotes = service.quotes(instruments)
+    if app.args.json:
+        print(json.dumps([quote.to_dict() for quote in quotes], ensure_ascii=False, indent=2))
+    else:
+        app.emit(render_quotes(quotes, app.pal))
     return 0
 
 
@@ -356,6 +356,9 @@ def cmd_find(app: App) -> int:
         for instrument in app.service().search(app.args.query)
         if not app.args.kind or shown_kind(instrument) == app.args.kind
     ]
+    if app.args.json:
+        print(json.dumps(search_to_json(found[: app.args.limit]), ensure_ascii=False, indent=2))
+        return 0
     app.emit(render_search(app.args.query, found, app.pal, limit=app.args.limit))
     return 0
 
@@ -695,7 +698,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--width", type=int, metavar="N", help="ширина в колонках (по умолчанию — ширина терминала)")
     command.add_argument("--height", type=int, metavar="N", help="высота графика в строках")
 
-    command = add("quote", cmd_quote, "последние цены инструментов", aliases=["q"])
+    command = add("quote", cmd_quote, "последние цены инструментов и их изменение за день", aliases=["q"])
     command.add_argument("symbols", nargs="+", metavar="ТИКЕР")
 
     command = add("find", cmd_find, "поиск инструмента по тикеру, названию или ISIN", aliases=["f"])

@@ -406,3 +406,30 @@ def test_intraday_candles_fill_the_session_and_split_the_day(service):
     for day, session in by_day.items():
         assert session[0].open == next(candle.open for candle in days if candle.time.date() == day)
         assert session[-1].close == next(candle.close for candle in days if candle.time.date() == day)
+
+
+def test_the_move_of_a_day_is_measured_against_the_session_before_the_last(service, fake):
+    fake.candles = data.daily_candles("290", "295", "301.20")  # the last session is the one the price is from
+    (quote,) = service.quotes([service.resolve("SBER")])
+    assert (quote.price, quote.previous_close, quote.time) == (
+        Decimal("301.2"),
+        Decimal("295"),
+        parse_ts(data.LAST_PRICES[0]["time"]),
+    )
+    assert (quote.change, quote.change_pct) == (Decimal("6.2"), Decimal("2.1017"))
+    fake.candles = data.daily_candles("295")  # one session before the price's own is not enough: nothing to measure
+    quote = service.quotes([service.resolve("SBER")])[0]
+    assert quote.price == Decimal("301.2") and quote.previous_close is None and quote.change_pct is None
+
+
+def test_a_board_without_candles_keeps_its_price(service, fake, monkeypatch):
+    handle = fake.handle
+
+    def broken(method, body, auth):
+        if method == "GetCandles":
+            return 500, {"code": 9, "message": "internal error", "description": "50001"}
+        return handle(method, body, auth)
+
+    monkeypatch.setattr(fake, "handle", broken)
+    (quote,) = service.quotes([service.resolve("SBER")])
+    assert quote.price == Decimal("301.2") and quote.previous_close is None and quote.change is None

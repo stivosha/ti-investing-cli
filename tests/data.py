@@ -62,6 +62,20 @@ def ago(**delta) -> datetime:
     return datetime.now(UTC) - timedelta(**delta)
 
 
+def daily_candles(*closes: str) -> list[dict]:
+    """Flat daily candles, the last of them today's; each session opens and closes on the price given for it."""
+    today = datetime.now(UTC).date()
+    return [
+        {
+            **{key: quote(close) for key in ("open", "high", "low", "close")},
+            "volume": "100",
+            "time": f"{today - timedelta(days=len(closes) - 1 - index)}T00:00:00Z",
+            "isComplete": True,
+        }
+        for index, close in enumerate(closes)
+    ]
+
+
 # The colour of the icon the T-Investments app shows, as the live API names it in a card: Lukoil is red,
 # Apple and gold are as the API has them too
 def brand(colour: str) -> dict:
