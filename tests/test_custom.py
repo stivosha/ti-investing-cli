@@ -100,6 +100,7 @@ def test_portfolio_names():
 def test_the_file_is_read_and_written_back_the_same(tmp_path):
     path = tmp_path / "mine.json"
     source = {
+        "title": " ИИС *1234 ",
         "note": " Золото в другом банке ",
         "cash": {"RUB": "421.91", "usd": 100},
         "positions": [
@@ -112,6 +113,7 @@ def test_the_file_is_read_and_written_back_the_same(tmp_path):
     path.write_text(json.dumps(source), encoding="utf-8")
     mine = custom.parse("mine", json.loads(path.read_text(encoding="utf-8")), path)
     assert mine.name == "mine" and mine.path == path and mine.note == "Золото в другом банке"
+    assert mine.title == "ИИС *1234" and mine.heading == "ИИС *1234"  # what it is called; the spaces are gone
     assert mine.cash == {"RUB": Decimal("421.91"), "USD": Decimal(100)}
     assert [(item.qty, item.price, item.in_lots) for item in mine.purchases] == [
         (1, Decimal(9736), False),
@@ -120,6 +122,7 @@ def test_the_file_is_read_and_written_back_the_same(tmp_path):
         (3, Decimal(0), False),
     ]
     assert mine.to_dict() == {
+        "title": "ИИС *1234",
         "note": "Золото в другом банке",
         "cash": {"RUB": "421.91", "USD": "100"},
         "positions": [
@@ -136,6 +139,9 @@ def test_the_file_is_read_and_written_back_the_same(tmp_path):
     [
         ([], "JSON-объект"),
         ({"cash": {}, "extra": 1}, "неизвестное поле «extra»"),
+        ({"title": 5}, "«title»"),
+        ({"title": "я" * 41}, "«title» — одна строка"),
+        ({"title": "ИИС\n*1234"}, "«title» — одна строка"),
         ({"note": 5}, "«note»"),
         ({"cash": []}, "«cash»"),
         ({"cash": {"RUB": "много"}}, "не число"),
@@ -175,6 +181,7 @@ def test_portfolios_are_saved_found_listed_and_deleted(directory):
     assert stored == {"cash": {"RUB": "1"}, "positions": [{"symbol": "SBER", "qty": "2"}]}
     found = custom.find(" GOLD ")  # the name is a file name: lower-case, whatever was typed
     assert found is not None and found.name == "gold" and found.cash == {"RUB": Decimal(1)}
+    assert found.title == "" and found.heading == "Свой портфель"  # nothing was typed for a title
     for selector in (None, "", "2", "4011111111", "no such!", "sber"):  # accounts, or not a name at all
         assert custom.find(selector) is None
     assert [spec.name for spec in custom.scan()[0]] == ["gold"]
@@ -561,6 +568,51 @@ def test_remove_takes_away_and_the_rest_is_shown(env, capsys):
     assert custom.load("gold").cash == {}
 
 
+def test_a_title_names_the_portfolio_on_the_screen_and_the_name_stays_for_commands(env, capsys):
+    env.run("custom", "add", "gold", "GLDRUB_TOM@9736,9706", "--cash", "RUB=421.91")
+    capsys.readouterr()
+    saved = env.home / "config" / "portfolios" / "gold.json"
+
+    assert env.run("custom", "title", "gold", " ИИС *1234 ") == 0
+    out = capsys.readouterr().out
+    assert f"Свой портфель «gold» теперь называется «ИИС *1234» — {saved}" in out
+    assert json.loads(saved.read_text(encoding="utf-8"))["title"] == "ИИС *1234"
+    assert env.run("portfolio", "-a", "gold") == 0  # the commands still take the name
+    out = capsys.readouterr().out
+    assert "ПОРТФЕЛЬ · ИИС *1234 · gold" in out and f"20{NBSP}424,91{RUB}" in out  # and the figures as before
+    assert env.run("portfolio", "-a", "gold", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["account"] == {"id": "gold", "name": "ИИС *1234", "type": "custom"}
+    assert env.run("pnl", "-a", "gold") == 0
+    assert "ДОХОДНОСТЬ · ИИС *1234 · gold" in capsys.readouterr().out
+    assert env.run("custom", "list") == 0
+    out = capsys.readouterr().out
+    assert re.search(r"gold\s+ИИС \*1234\s+2\s+RUB 421,91", out) and "Название" in out  # a column of its own
+    assert env.run("custom", "list", "gold", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "title": "ИИС *1234",
+        "cash": {"RUB": "421.91"},
+        "positions": GOLD_PURCHASES,
+        "name": "gold",
+    }
+    assert env.run("accounts", "--json") == 0
+    own = json.loads(capsys.readouterr().out)[-1]  # next to the accounts: where an account has its name
+    assert own["id"] == "gold" and own["name"] == "ИИС *1234" and own["note"] == ""
+
+    for typed in ("x" * 41, "две\nстроки"):  # one line that fits a table
+        assert env.run("custom", "title", "gold", typed) == 1
+        assert "Некорректное название" in capsys.readouterr().err
+    assert custom.load("gold").title == "ИИС *1234"  # refused: the file is as it was
+    assert env.run("custom", "title", "nosuch", "ИИС") == 1
+    assert "не найден" in capsys.readouterr().err
+
+    assert env.run("custom", "title", "gold") == 0  # no title given: «Свой портфель» again
+    out = capsys.readouterr().out
+    assert "Название своего портфеля «gold» убрано" in out
+    assert "title" not in json.loads(saved.read_text(encoding="utf-8"))
+    assert env.run("portfolio", "-a", "gold") == 0
+    assert "ПОРТФЕЛЬ · Свой портфель · gold" in capsys.readouterr().out
+
+
 def test_list_shows_what_is_written(env, capsys):
     assert env.run("custom", "list") == 0
     assert "Своих портфелей пока нет" in capsys.readouterr().out
@@ -624,8 +676,9 @@ def test_an_own_portfolio_can_be_the_default(env, capsys):
     assert [item["id"] for item in payload] == ["4011111111", "4022222222", "4033333333", "gold"]
     assert payload[-1] == {
         "id": "gold",
-        "name": "",
+        "name": "",  # no title was given
         "type": "custom",
+        "note": "",
         "cash": {"RUB": "421.91"},
         "positions": [{"symbol": "GLDRUB_TOM", "qty": "1", "price": "9736"}],
     }

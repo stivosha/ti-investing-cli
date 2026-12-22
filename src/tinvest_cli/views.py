@@ -115,8 +115,9 @@ def custom_to_json(spec: CustomPortfolio) -> dict:
     """The user's own portfolio next to the accounts: everything ``-a`` accepts is in one list."""
     return {
         "id": spec.name,
-        "name": spec.note,
+        "name": spec.title,  # where a broker's account has its name
         "type": "custom",
+        "note": spec.note,
         "cash": {code: f"{amount:f}" for code, amount in sorted(spec.cash.items())},
         "positions": [purchase.to_dict() for purchase in spec.purchases],
     }
@@ -129,13 +130,14 @@ def render_custom_index(
     rows = [
         [
             Cell(spec.name, pal.bold),
+            Cell(spec.title or DASH),
             Cell(str(len(spec.purchases))),
             Cell(", ".join(f"{code} {fmt_num(amount, 2)}" for code, amount in sorted(spec.cash.items())) or DASH),
             Cell(truncate(spec.note, 40)),
         ]
         for spec in portfolios
     ]
-    out += table(["Имя", "Позиций", "Деньги", "Заметка"], rows, "<<<<<", pal)
+    out += table(["Имя", "Название", "Позиций", "Деньги", "Заметка"], rows, "<<<<<<", pal)
     for name, problem in broken:
         out.append(pal.wrap(f"  {name}: не читается — {problem}", DIM))
     return out
@@ -163,6 +165,8 @@ def render_custom(spec: CustomPortfolio, pal: Palette, width: int) -> list[str]:
         )
     if not spec.purchases and not spec.cash:
         out.append("Позиций нет.")
+    if spec.title:
+        out.append("  Название: " + spec.title)
     if spec.note:
         out.append("  Заметка: " + spec.note)
     out.append(pal.wrap(f"Показать: ti portfolio -a {spec.name}", DIM))

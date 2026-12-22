@@ -38,6 +38,13 @@ def test_the_default_choice_names_one_of_the_sources(service, tmp_path, monkeypa
     service.default_account = "gold"
     chosen = service.default_source()
     assert chosen.key == "gold" and chosen.own is not None and chosen.label == "Свой портфель · gold"
+    titled = custom.parse("gold", {"title": "ИИС *1234", "positions": [{"symbol": "GLDRUB_TOM", "qty": "1"}]})
+    custom.save(titled)
+    assert service.default_source().label == "ИИС *1234 · gold"  # the title, as an account's name would
+    assert service.sources()[0][-1].label == "ИИС *1234 · gold"
+    portfolio = service.custom_portfolio(titled)
+    assert portfolio.account.title == "ИИС *1234" and portfolio.account.id == "gold"
+    assert portfolio.to_dict()["account"] == {"id": "gold", "name": "ИИС *1234", "type": "custom"}
 
 
 def test_accounts_are_parsed_and_requested_once(service, fake):

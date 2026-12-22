@@ -87,11 +87,13 @@ TOTAL_KEYS = {
     "sp": "totalAmountSp",
 }
 
+OWN_PORTFOLIO = "Свой портфель"  # what a portfolio of the user's own is called until it is given a title
+
 _ACCOUNT_TYPES = {
     "tinkoff": "Брокерский",
     "tinkoff_iis": "ИИС",
     "invest_box": "Инвесткопилка",
-    "custom": "Свой портфель",
+    "custom": OWN_PORTFOLIO,
 }
 _ACCOUNT_STATUSES = {"open": "открыт", "closed": "закрыт", "new": "открывается"}
 _ACCESS_LEVELS = {"full_access": "полный", "read_only": "чтение", "no_access": "нет доступа"}
@@ -249,16 +251,25 @@ class CustomPortfolio:
     """A portfolio the user keeps by hand, as a JSON file in the config directory.
 
     It names what is held and what was paid for it; the current prices come from the API when it is shown.
+    ``name`` is the file's name, typed in commands; ``title`` is what the portfolio is called on the screen.
     """
 
     name: str
     purchases: tuple[Purchase, ...] = ()
     cash: dict[str, Decimal] = field(default_factory=dict)  # ISO code -> amount
     note: str = ""
+    title: str = ""
     path: Path | None = None
+
+    @property
+    def heading(self) -> str:
+        """What it is called on a par with the broker's accounts: the title, or ``OWN_PORTFOLIO``."""
+        return self.title or OWN_PORTFOLIO
 
     def to_dict(self) -> dict:
         data: dict = {}
+        if self.title:
+            data["title"] = self.title
         if self.note:
             data["note"] = self.note
         data["cash"] = {code: f"{amount:f}" for code, amount in sorted(self.cash.items())}

@@ -558,7 +558,7 @@ class TinkoffService:
         try:
             own = find_own(wanted)
             if own is not None:
-                return Source(f"Свой портфель · {own.name}", own=own)
+                return Source(f"{own.heading} · {own.name}", own=own)
             account = self.select_account(wanted)
         except CliError:
             return None
@@ -574,7 +574,7 @@ class TinkoffService:
             if account.usable
         ]
         found, broken = scan_own()
-        return [*accounts, *(Source(f"Свой портфель · {own.name}", own=own) for own in found)], [
+        return [*accounts, *(Source(f"{own.heading} · {own.name}", own=own) for own in found)], [
             f"{name}: {problem}" for name, problem in broken
         ]
 
@@ -1022,7 +1022,10 @@ class TinkoffService:
         securities = [row for row in rows if row.kind != "currency"]
         known = [row.pnl for row in securities if row.pnl is not None]
         return Portfolio(
-            account=Account(id=own.name, type="custom", name="", status="open", access="read_only", opened_date=None),
+            # the title stands where a broker's account has its name: the headings read «ПОРТФЕЛЬ · <title> · <name>»
+            account=Account(
+                id=own.name, type="custom", name=own.title, status="open", access="read_only", opened_date=None
+            ),
             currency=currency,
             total=total,
             expected_yield=sum(known, Decimal(0)) if known or not securities else None,

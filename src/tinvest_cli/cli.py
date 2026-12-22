@@ -26,7 +26,16 @@ from .chart import STYLES
 from .config import CURRENCIES, cache_path, config_path, load_settings, mask_token, resolve_token, save_settings
 from .errors import AmbiguousInstrument, CliError, ConfigError
 from .format import fmt_money, fmt_num, fmt_qty
-from .models import KIND_LABELS, KIND_UNITS, METAL_CODES, Account, CustomPortfolio, Instrument, shown_kind
+from .models import (
+    KIND_LABELS,
+    KIND_UNITS,
+    METAL_CODES,
+    OWN_PORTFOLIO,
+    Account,
+    CustomPortfolio,
+    Instrument,
+    shown_kind,
+)
 from .service import EVERYTHING, SORT_KEYS, TinkoffService, paid
 from .values import MSK, UTC, iso
 from .views import (
@@ -527,6 +536,19 @@ def cmd_custom_remove(app: App) -> int:
     return 0
 
 
+def cmd_custom_title(app: App) -> int:
+    """``ti custom title <имя> НАЗВАНИЕ``: how the portfolio is called on the screen; with none, it is not."""
+    spec = custom.load(app.args.name)
+    spec.title = custom.parse_title(app.args.title) if app.args.title is not None else ""
+    path = custom.save(spec)
+    if spec.title:
+        print(f"Свой портфель «{spec.name}» теперь называется «{spec.title}» — {custom.short(path)}")
+    else:
+        print(f"Название своего портфеля «{spec.name}» убрано: снова «{OWN_PORTFOLIO}» — {custom.short(path)}")
+    print(f"Показать: ti portfolio -a {spec.name}")
+    return 0
+
+
 def cmd_custom_delete(app: App) -> int:
     spec = custom.load(app.args.name)
     question = f"Удалить свой портфель «{spec.name}» ({len(spec.purchases)} поз., {len(spec.cash)} вал.)? [y/N] "
@@ -752,6 +774,14 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("name", metavar="ИМЯ", help="имя портфеля")
     command.add_argument("target", metavar="ТИКЕР|ВАЛ", help="что убрать: тикер или код валюты")
     command.add_argument("--qty", metavar="КОЛ-ВО", help="сколько штук (или единиц валюты) убрать; без этого — всё")
+    command = action(
+        "title",
+        cmd_custom_title,
+        "назвать свой портфель — как счёт в приложении брокера; без названия — снова «Свой портфель»",
+        parents=(),
+    )
+    command.add_argument("name", metavar="ИМЯ", help="имя портфеля")
+    command.add_argument("title", nargs="?", metavar="НАЗВАНИЕ", help=f"любым языком, до {custom.TITLE_MAX} знаков")
     command = action("delete", cmd_custom_delete, "удалить портфель вместе с его файлом", parents=())
     command.add_argument("name", metavar="ИМЯ", help="имя портфеля")
     command.add_argument("-y", "--yes", action="store_true", help="не спрашивать подтверждения")

@@ -220,6 +220,17 @@ def test_the_screen_opens_on_the_portfolio_chosen_by_use(service, alone):
         service.default_account = none
         assert "ПОРТФЕЛЬ · Всё вместе" in text(session(service, [])[0]), none
 
+    named = custom.load("gold")
+    named.title = "ИИС *1234"
+    custom.save(named)
+    service.default_account = "gold"
+    assert "ПОРТФЕЛЬ · ИИС *1234 · gold" in text(session(service, [])[0])  # where an account has its name
+    named.title = "я" * custom.TITLE_MAX  # as long as a title may be: no line grows past the screen's edge
+    custom.save(named)
+    for size in ((32, 30), (80, 30)):
+        frame = session(service, [], size=size)[0]
+        assert all(dwidth(line) <= size[0] for line in frame), size
+
 
 def test_money_has_no_chart(service, alone):
     frames = session(service, ["down"] * 5 + ["enter"])  # five securities, then the money
