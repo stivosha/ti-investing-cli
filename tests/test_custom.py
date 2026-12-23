@@ -554,6 +554,14 @@ def test_add_keeps_what_was_there_and_stores_boards_under_clear_names(env, capsy
     assert custom.load("mix").cash == {"USD": Decimal("110.50")}
 
 
+def test_add_keeps_a_long_ticker_apart_from_the_quantity(env, capsys):
+    assert env.run("custom", "add", "bonds", "SU26207RMFS4:2@992.30") == 0
+    out = capsys.readouterr().out
+    assert (
+        f"+ SU26207RMFS4 2 шт по 992,30{RUB}" in out
+    )  # the ticker fills its column whole: a space still parts the two
+
+
 def test_remove_takes_away_and_the_rest_is_shown(env, capsys):
     env.run("custom", "add", "gold", "GLDRUB_TOM@9736,9706", "--cash", "RUB=421.91")
     env.run("custom", "add", "gold", "GLDRUB_TOM:1@9990")

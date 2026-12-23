@@ -232,6 +232,46 @@ def test_the_screen_opens_on_the_portfolio_chosen_by_use(service, alone):
         assert all(dwidth(line) <= size[0] for line in frame), size
 
 
+def test_the_structure_tab_shows_the_portfolio_as_a_pie(service, alone):
+    add_gold()
+    first, structure, account, iis, own, back = session(service, ["3", "a", "a", "a", "tab"])
+    assert "ПОРТФЕЛЬ · Всё вместе" in text(first)  # the screen still opens on the portfolio
+    shown = text(structure)
+    assert "СТРУКТУРА · Всё вместе (2 счёта и 1 свой портфель)" in shown and "в RUB" in shown
+    for name in ("Акции", "Облигации", "Драгметаллы", "Денежные средства"):  # every class with what it is worth
+        assert re.search(rf"{name}\s+[\d\s,.]+₽\s+\d+,\d\d%", shown), name  # with its NBSPs
+    assert "⣿" in shown and "Итого" in shown  # the circle
+    assert "Tab вкладка   a другой портфель   r обновить" in shown and "q выход" in shown
+    # `a` goes round the sources here as on the first tab: everything together, each account, then the own portfolio
+    assert "СТРУКТУРА · Брокерский счёт" in text(account) and "СТРУКТУРА · ИИС" in text(iis)
+    assert "СТРУКТУРА · Свой портфель · gold" in text(own)
+    assert "Драгметаллы" in text(own) and "Акции" not in text(own)
+    assert "ПОРТФЕЛЬ · Свой портфель · gold" in text(back)  # and the choice stays when Tab comes back
+
+    # 1, 2, 3, Tab, → and ← go round all three tabs
+    for keys, title in (
+        (["2"], "КОТИРОВКИ"),
+        (["3"], "СТРУКТУРА"),
+        (["3", "1"], "ПОРТФЕЛЬ"),
+        (["2", "right"], "СТРУКТУРА"),  # → goes on to the next tab
+        (["3", "left"], "КОТИРОВКИ"),  # ← back to the one before
+        (["3", "tab"], "ПОРТФЕЛЬ"),  # Tab goes round: the third tab is followed by the first
+    ):
+        assert title in text(session(service, keys)[-1]), keys
+
+
+@pytest.mark.parametrize("size", ((32, 10), (40, 10), (60, 12), (64, 14), (80, 20), (100, 24), (200, 60)))
+def test_the_structure_tab_fits_the_terminal(service, alone, size):
+    frames = session(service, ["3", "a", "a", "a", "a", "tab", "backtab"], size=size)
+    assert all(len(frame) == size[1] for frame in frames)
+    assert all(dwidth(line) <= size[0] for frame in frames for line in frame)
+    assert all("q выход" in text(frame) for frame in frames[1:])  # how to leave is named at every width
+    assert all("3" in frame[1] for frame in frames[1:])  # the third tab is on the tabs row, however narrow
+    for frame in (frames[1], frames[4], frames[-1]):  # opened, then through every source, then back with ←
+        assert "СТРУКТУРА" in text(frame) and any(name in text(frame) for name in ("Акции", "Драгметаллы"))
+    assert "ПОРТФЕЛЬ" in text(frames[-2]) and "КОТИРОВКИ" not in text(frames[-2])  # Tab from the third tab: the first
+
+
 def test_money_has_no_chart(service, alone):
     frames = session(service, ["down"] * 5 + ["enter"])  # five securities, then the money
     assert "У денег нет графика" in text(frames[6])

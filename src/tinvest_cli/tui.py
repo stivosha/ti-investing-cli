@@ -1,4 +1,5 @@
-"""The interactive screen: ``ti`` in a terminal, with a tab for the portfolio and a tab for quotes.
+"""The interactive screen: ``ti`` in a terminal, with a tab for the portfolio, one for quotes and one for the
+structure of the portfolio.
 
 No library is involved: the alternate screen buffer, the keyboard read raw, and the whole frame redrawn whenever
 something changes.
@@ -24,6 +25,7 @@ from .errors import ApiError, CliError
 from .format import DASH, Cell, cut, dwidth, fmt_money, fmt_pct, fmt_qty, price_decimals, table, truncate
 from .icons import icon
 from .models import KIND_LABELS, KIND_UNITS, Instrument, shown_kind
+from .pie import render_structure
 from .service import (
     EVERYTHING,
     Chart,
@@ -46,7 +48,7 @@ except ImportError:  # pragma: no cover - Windows has no terminal interface of t
     termios = None
     tty = None
 
-TABS = ("Портфель", "Котировки")
+TABS = ("Портфель", "Котировки", "Структура")
 PERIODS = (
     ("1 день", timedelta(days=1)),
     ("5 дней", timedelta(days=5)),
@@ -429,7 +431,7 @@ class Screen:
             self.tab, self.cursor, self.scroll = (self.tab + 1) % len(TABS), 0, 0
         elif key in ("backtab", "left"):
             self.tab, self.cursor, self.scroll = (self.tab - 1) % len(TABS), 0, 0
-        elif key in ("1", "2"):
+        elif key.isdigit() and int(key) <= len(TABS):
             self.tab, self.cursor, self.scroll = int(key) - 1, 0, 0
         elif key == "r":
             self.refresh()
@@ -441,7 +443,7 @@ class Screen:
                 self.cursor = min(len(listed) - 1, self.cursor + 1)
         elif key == "enter":
             self.open()
-        elif self.tab == 0 and key in ("a", "A"):
+        elif self.tab in (0, 2) and key in ("a", "A"):
             self.source = (self.source + 1) % (len(self.sources) + 1)
             self.cursor = self.scroll = 0
         elif self.tab == 0 and key in ("i", "I"):
@@ -498,10 +500,11 @@ class Screen:
         return True
 
     def _list(self) -> Sequence[Row] | Sequence[Item]:
-        """What the arrows run along: the positions of the portfolio, or the quotes."""
+        """What the arrows run along: the positions of the portfolio, or the quotes; the structure tab has no lines
+        to choose."""
         if self.tab == 0:
             return self._positions()
-        return self.found if self.found is not None else self.items
+        return self.found if self.found is not None else self.items if self.tab == 1 else []
 
     def _positions(self) -> list[Row]:
         """The lines of the portfolio tab: what is held, the biggest first, then the money."""
@@ -694,7 +697,8 @@ class Screen:
         except CliError as exc:  # a terminal too narrow for the plot: said on the screen, and gone when it is wider
             return said(pal.wrap(" ".join(filter(None, (exc.message, exc.hint))), RED))
 
-    def _tabs(self) -> str:
+    def _tabs(self, width: int) -> str:
+        """The row of tabs; in a narrow terminal the hint about Tab goes first, then the gaps shrink."""
         pal = self.pal
         cells = [
             pal.wrap(pal.wrap(f" {number} {name} ", BOLD), REVERSE)
@@ -702,7 +706,12 @@ class Screen:
             else pal.wrap(f" {number} {name} ", DIM)
             for number, name in enumerate(TABS, start=1)
         ]
-        return "  " + "    ".join(cells) + pal.wrap("    Tab — переключить", DIM)
+        hint = pal.wrap("    Tab — переключить", DIM)
+        for gap in ("    ", "  ", " "):
+            row = "  " + gap.join(cells)
+            if dwidth(row) + dwidth(hint) <= width:
+                return row + hint
+        return row
 
     def _status(self, width: int) -> str:
         """The last row: what can be pressed here, or what has just happened; how to leave is always named."""
@@ -722,6 +731,9 @@ class Screen:
         elif self.tab == 0:
             parts = ["↑↓ строка", "Enter график", "Tab вкладка", "a другой портфель", "i иконки", "r обновить"]
             leaving = "q выход"
+        elif self.tab == 2:
+            parts = ["Tab вкладка", "a другой портфель", "r обновить"]
+            leaving = "q выход"
         else:
             parts = ["↑↓ выбор", "Enter график", "/ поиск", "Tab вкладка", "r обновить"]
             leaving = "q выход"
@@ -740,6 +752,11 @@ class Screen:
             pf = self.portfolios.get(self.key) or combine([], self.currency)
             title = f"ПОРТФЕЛЬ · {self._source_title()}"
             content, chosen = self._portfolio_lines(pf, width)
+        elif self.tab == 2:
+            # the same portfolio as the first tab shows, the one `a` has chosen, cut into classes of asset
+            pf = self.portfolios.get(self.key) or combine([], self.currency)
+            title = f"СТРУКТУРА · {self._source_title()}"
+            content, chosen = render_structure(pf, pal, width, room), 0
         else:
             title = "КОТИРОВКИ"
             content, chosen = self._quotes_lines(width)
@@ -751,11 +768,11 @@ class Screen:
         self.scroll = top
         stamp = to_msk(now).strftime("%d.%m.%Y %H:%M МСК")
         fresh = f"обновлено {to_msk(self.loaded_at):%H:%M:%S}" if self.loaded_at is not None else ""
-        money = self.tab == 0 and self.view is None
+        money = self.tab in (0, 2) and self.view is None
         right = f"{'в ' + self.currency + ' · ' if money else ''}{stamp}" + (f" · {fresh}" if fresh else "")
         if fresh and dwidth(title) + dwidth(right) + 2 > width:  # narrow: when the data was read matters more than now
             right = f"{'в ' + self.currency + ' · ' if money else ''}{fresh}"
-        lines = [_one_line(title, right, width, pal, BOLD), self._tabs(), pal.wrap("─" * width, DIM)]
+        lines = [_one_line(title, right, width, pal, BOLD), self._tabs(width), pal.wrap("─" * width, DIM)]
         lines += content[top : top + room]
         lines += [""] * (height - 1 - len(lines))
         return [*lines[: height - 1], self._status(width)]

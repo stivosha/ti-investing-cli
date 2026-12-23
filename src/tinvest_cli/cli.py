@@ -55,7 +55,7 @@ from .views import (
 
 EXAMPLES = """\
 Примеры:
-  ti                              экран с вкладками: портфель с прибылью, котировки и графики
+  ti                              экран с вкладками: портфель с прибылью, котировки и графики, структура
   ti login                       сохранить токен (достаточно read-only)
   ti portfolio                   позиции, структура и итог
   ti pnl                         прибыль/убыток по позициям
@@ -518,7 +518,8 @@ def cmd_custom_add(app: App) -> int:
             f" лот. (лот = {instrument.lot} шт)" if purchase.in_lots else KIND_UNITS.get(shown_kind(instrument), " шт")
         )
         paid = f" по {fmt_money(purchase.price, instrument.currency)}" if purchase.price is not None else ""
-        lines.append(f"  + {purchase.symbol:<12}{fmt_qty(purchase.qty)}{unit}{paid}")
+        # eleven for the ticker and a space of its own: a longer one still keeps apart from the quantity
+        lines.append(f"  + {purchase.symbol:<11} {fmt_qty(purchase.qty)}{unit}{paid}")
     for code, amount in sorted(cash.items()):
         lines.append(f"  + {code:<12}{fmt_num(amount, 2)}")
     lines.append(f"Показать: ti portfolio -a {name}")
@@ -675,7 +676,9 @@ def build_parser() -> argparse.ArgumentParser:
         return command
 
     command = add(
-        "ui", cmd_ui, "экран с вкладками: портфель с прибылью, котировки и графики (то же, что `ti` без команды)"
+        "ui",
+        cmd_ui,
+        "экран с вкладками: портфель с прибылью, котировки и графики, структура (то же, что `ti` без команды)",
     )
     command.add_argument("--currency", choices=CURRENCIES, help="валюта портфеля (по умолчанию RUB)")
 

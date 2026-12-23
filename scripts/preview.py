@@ -33,7 +33,7 @@ GOLD = {
     ],
 }
 SHOWCASE = [
-    ("ЭКРАН: ti без аргументов — вкладки Портфель и Котировки", SCREEN),
+    ("ЭКРАН: ti без аргументов — вкладки Портфель, Котировки и Структура", SCREEN),
     ("ПОРТФЕЛЬ", [["portfolio", "-a", "1"]]),
     ("ДОХОДНОСТЬ", [["pnl", "-a", "1"]]),
     (
@@ -75,7 +75,7 @@ def at_level(candles: list[dict], price) -> list[dict]:
 
 
 def show_screen(fake: FakeApi, base_url: str, cache: str, *, color: bool) -> None:
-    """What `ti` draws on the same data: the portfolio tab, then Tab to the quotes, then a chart."""
+    """What `ti` draws on the same data: the portfolio tab, Tab to the quotes, a chart, then the structure tab."""
     print("$ ti")
     # the frames show a portfolio of the user's own next to the broker's accounts; it is gone afterwards, so
     # that the showcase below starts from its own
@@ -91,6 +91,8 @@ def show_screen(fake: FakeApi, base_url: str, cache: str, *, color: bool) -> Non
             service = TinkoffService(client, InstrumentCache(Path(cache) / "instruments.json"))
             terminal = tui.Scripted(["tab", "down", "down", "enter"], size=(100, 24))  # the quotes: down to Sberbank
             tui.run(service, terminal, pal=Palette(color))
+            structure = tui.Scripted(["3"], size=(100, 24))  # the third tab: everything held, cut into classes
+            tui.run(service, structure, pal=Palette(color))
     finally:
         fake.candles = whole
         if created:
@@ -100,6 +102,7 @@ def show_screen(fake: FakeApi, base_url: str, cache: str, *, color: bool) -> Non
         ("вкладка 1", portfolio),
         ("вкладка 2, после Tab", quotes),
         ("↓ ↓ и Enter: график Сбербанка", chart),
+        ("вкладка 3, структура", structure.frames[1]),
     ):
         rows = [line.rstrip() for line in frame]
         while rows and not rows[-2].strip():  # the empty rows above the status line go, the status line stays
