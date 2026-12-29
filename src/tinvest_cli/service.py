@@ -71,6 +71,9 @@ class Chart:
     since: datetime
     interval: Interval
     ma_periods: list[int] = field(default_factory=list)
+    # How much money one unit of the candles is: a bond is quoted in percent of its nominal, so a hundredth of
+    # the nominal; None when the candles are in money themselves
+    unit: Decimal | None = None
 
     @property
     def shown(self) -> list[Candle]:
@@ -772,7 +775,16 @@ class TinkoffService:
                 start = candles[-1].time - period
                 if start - ahead < fetched_from:
                     candles = fetch(start)
-        return Chart(instrument=instrument, candles=candles, since=start, interval=spec, ma_periods=ma_periods)
+        unit = None
+        if instrument.kind == "bond":  # its candles are in percent of the nominal: the card says how much that is
+            try:
+                terms = self.bond_terms(instrument)
+            except ApiError:  # the card would not come: the chart stands without the line of what was paid
+                terms = None
+            unit = terms[0] / 100 if terms else None
+        return Chart(
+            instrument=instrument, candles=candles, since=start, interval=spec, ma_periods=ma_periods, unit=unit
+        )
 
     # ---- portfolio ------------------------------------------------------------------------------
 

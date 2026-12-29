@@ -17,6 +17,7 @@ from .format import (
     fmt_num,
     fmt_pct,
     fmt_qty,
+    fmt_quote,
     price_decimals,
     table,
     truncate,
@@ -492,7 +493,7 @@ def render_quotes(quotes: Sequence[Quote], pal: Palette) -> list[str]:
                 Cell(instrument.ticker or instrument.figi, pal.bold),
                 Cell(instrument.name),
                 Cell(KIND_LABELS.get(shown_kind(instrument), instrument.kind)),
-                Cell(fmt_money(quote.price, instrument.currency)),
+                Cell(fmt_quote(quote.price, instrument.currency, bond=instrument.kind == "bond")),
                 Cell(pal.paint(fmt_pct(quote.change_pct), pal.of_change(quote.change_pct))),
                 Cell(quote.time.astimezone(MSK).strftime("%d.%m.%Y %H:%M:%S") if quote.time else DASH),
             ]
@@ -556,11 +557,14 @@ def draw_chart(
     shown = chart.shown
     if average is not None and average <= 0:  # the API names no price for some of what is held
         average = None
+    # A bond's candles are in percent of its nominal: the line of what was paid goes to the same units, while
+    # the heading goes on saying what was paid, in money
+    level = average / chart.unit if average is not None and chart.unit else average
     averages = [(period, moving_average(chart.candles, period)) for period in chart.ma_periods]
-    low, high = price_bounds(shown, [values[-len(shown) :] for _, values in averages], average)
+    low, high = price_bounds(shown, [values[-len(shown) :] for _, values in averages], level)
     missed = None  # the price paid lies too far from the candles to be drawn: said in the heading, and which way
-    if average is not None and not low <= average <= high:
-        missed = "ниже графика" if average < low else "выше графика"
+    if level is not None and not low <= level <= high:
+        missed = "ниже графика" if level < low else "выше графика"
     lines = chart_header(
         chart.instrument,
         shown,
@@ -586,7 +590,7 @@ def draw_chart(
             style=style,
             mas=averages,
             volume=volume,
-            average=average,
+            average=level,
             pal=pal,
         )
     )
@@ -617,14 +621,16 @@ def chart_header(
     out = [_heading(left, f"{interval_label(interval_key)} свечи · {span}{zone}", width, pal)]
     low = floor_of(shown)
     high = max(candle.high for candle in shown)
+    bond = instrument.kind == "bond"  # its candles are in percent of the nominal, not in money
     facts = [
-        f"закр {fmt_money(last.close, currency, decimals)}",
+        f"закр {fmt_quote(last.close, currency, decimals, bond=bond)}",
         pal.paint(f"{fmt_pct(change)} за период", pal.of_change(change)),
-        f"мин {fmt_money(low, currency, decimals)}",
-        f"макс {fmt_money(high, currency, decimals)}",
+        f"мин {fmt_quote(low, currency, decimals, bond=bond)}",
+        f"макс {fmt_quote(high, currency, decimals, bond=bond)}",
     ]
     if average is not None:
-        paid = fmt_money(average, currency, max(decimals, price_decimals(average)))
+        fine = 0 if bond else decimals  # a bond's decimals are those of the percent, not of the money that was paid
+        paid = fmt_money(average, currency, max(fine, price_decimals(average)))
         facts.append(pal.paint(f"┄ средняя {paid}", pal.average) + (pal.wrap(f" ({missed})", DIM) if missed else ""))
     if not last.complete:
         facts.append(pal.wrap("(последняя свеча формируется)", DIM))

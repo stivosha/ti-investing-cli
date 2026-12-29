@@ -358,6 +358,11 @@ def test_quotes(env, capsys):
     line = next(line for line in out.splitlines() if "SBER" in line)
     assert line.split(RUB)[1].split()[0] == "—"
 
+    assert env.run("quote", "SU26207RMFS4") == 0
+    assert re.search(
+        r"SU26207RMFS4\s+ОФЗ 26207\s+облигация\s+99,196%", capsys.readouterr().out
+    )  # in percent of its nominal
+
 
 def test_quotes_json_names_the_move_of_the_day(env, capsys):
     env.fake.candles = data.daily_candles("295", "0", "301.20")  # a zero price is bad data, not a session

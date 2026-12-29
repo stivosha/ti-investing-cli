@@ -1,3 +1,5 @@
+import re
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -17,7 +19,9 @@ from tinvest_cli.chart import (
 )
 from tinvest_cli.errors import CliError
 from tinvest_cli.format import NBSP, dwidth
-from tinvest_cli.models import Candle
+from tinvest_cli.models import Candle, Instrument
+from tinvest_cli.service import Chart
+from tinvest_cli.views import draw_chart
 
 T0 = datetime(2026, 1, 1, 7, tzinfo=timezone.utc)  # 10:00 in Moscow
 DAY = INTERVALS["1d"]
@@ -304,3 +308,35 @@ def test_a_zero_low_is_not_a_price():
     assert floor_of(bad) == Decimal("2400") and floor_of(series([0, 0])) == 0 and floor_of([]) == 0
     assert all(not line.lstrip().startswith("0,00 ") for line in render(bad))  # the scale does not start at zero
     assert len(render(series([0, 0, 0]))) == len(render(bad))  # zero being all there is does not break it either
+
+
+def test_the_line_of_what_was_paid_follows_a_bond_into_percent_of_its_nominal():
+    """A bond's candles are in percent of its nominal, and what was paid for it is in money: the line goes where the
+    candles are, and keeps in the heading the money that was paid."""
+    bond = Instrument(
+        figi="BBG00BBBBBB1", ticker="SU26207RMFS4", class_code="TQOB", name="ОФЗ 26207", kind="bond", currency="RUB"
+    )
+    candles = series([Decimal("98.5") + Decimal(number) / 10 for number in range(10)])  # 98,5 → 99,4 percent
+    chart = Chart(instrument=bond, candles=candles, since=T0, interval=DAY, unit=Decimal(10))  # one percent is 10 ₽
+
+    def drawn(unit, candles=None) -> str:
+        options = {"style": "line", "volume": False, "now": T0 + timedelta(days=20), "note": False}
+        return "\n".join(
+            draw_chart(
+                replace(chart, unit=unit, candles=candles or chart.candles),
+                Palette(False),
+                100,
+                16,
+                average=Decimal("992.30"),
+                **options,
+            )
+        )
+
+    shown = drawn(Decimal(10))
+    assert f"┄ средняя 992,30{NBSP}₽" in shown and "графика)" not in shown  # what was paid, in money, and it is drawn
+    assert re.search(r"^ *99,23 ┤", shown, re.M)  # at 99,23 percent: among the candles, not ten times above them
+    assert "закр 99,40%" in shown and "мин 98,50%" in shown and "макс 99,40%" in shown  # a bond is quoted in percent
+    assert "(выше графика)" in drawn(None)  # a nominal that did not come: the line is looked for in money, far above
+    # quoted to a thousandth of the nominal: the money paid is still in kopecks, not in tenths of them
+    fine = drawn(Decimal(10), series([Decimal("99.100"), Decimal("99.196")]))
+    assert f"┄ средняя 992,30{NBSP}₽" in fine and "закр 99,196%" in fine

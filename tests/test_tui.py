@@ -573,3 +573,15 @@ def test_escape_typed_together_with_the_next_key_is_not_lost(env, monkeypatch):
     code, seen, restored = in_a_pty(argv, "q выход".encode(), b"\t", b"\x1b/\xd1\x81\xd0\xb1", b"\x1b", b"q")
     assert code == 0 and restored
     assert "Поиск: сб▏".encode() in seen
+
+
+def test_a_bonds_chart_shows_what_was_paid_for_it_and_its_quotes_are_in_percent(service, fake, alone):
+    fake.candles = data.daily_candles("98.6", "99.1")  # every instrument near a hundred: the level of a bond
+    screen = tui.Screen(service, tui.Scripted([]))  # only to learn on which line the bond is
+    screen.reload()
+    row = next(number for number, line in enumerate(screen._positions()) if line.ticker == "SU26207RMFS4")
+    assert re.search(r"SU26207RMFS4.*облигация\s+99,196%", text(session(service, ["tab"])[1]))  # quoted in percent
+    chart = text(session(service, ["down"] * row + ["enter"])[-1])
+    assert "SU26207RMFS4_TQOB · ОФЗ 26207" in chart and "закр 99,10%" in chart and "мин 98,60%" in chart
+    assert f"┄ средняя 987,50{NBSP}₽" in chart and "графика)" not in chart  # what was paid for the five bonds
+    assert re.search(r"^ *98,75 ┤", chart, re.M)  # the line among the candles, at 98,75 percent of the nominal

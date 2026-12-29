@@ -114,6 +114,13 @@ def fmt_money(value: Decimal | None, currency: str = "", decimals: int | None = 
     return text + NBSP + symbol if symbol and value is not None else text
 
 
+def fmt_quote(value: Decimal | None, currency: str = "", decimals: int | None = None, *, bond: bool = False) -> str:
+    """A quote as the exchange gives it: in money, or in percent of the nominal when the instrument is a bond."""
+    if bond and value is not None:
+        return fmt_num(value, decimals) + "%"
+    return fmt_money(value, currency, decimals)
+
+
 def price_decimals(*values: Decimal | None) -> int:
     """One precision for a column of prices: 2 digits, more for sub-unit or finer-quoted prices."""
     best = 2

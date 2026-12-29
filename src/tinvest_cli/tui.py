@@ -22,7 +22,19 @@ from decimal import Decimal
 
 from .ansi import BOLD, DIM, GREEN, RED, REVERSE, Palette
 from .errors import ApiError, CliError
-from .format import DASH, Cell, cut, dwidth, fmt_money, fmt_pct, fmt_qty, price_decimals, table, truncate
+from .format import (
+    DASH,
+    Cell,
+    cut,
+    dwidth,
+    fmt_money,
+    fmt_pct,
+    fmt_qty,
+    fmt_quote,
+    price_decimals,
+    table,
+    truncate,
+)
 from .icons import icon
 from .models import KIND_LABELS, KIND_UNITS, Instrument, shown_kind
 from .pie import render_structure
@@ -665,7 +677,7 @@ class Screen:
             ]
             if kind:
                 cells.append(Cell(KIND_LABELS.get(shown_kind(instrument), instrument.kind), chosen))
-            cells.append(Cell(fmt_money(price, instrument.currency), chosen))
+            cells.append(Cell(fmt_quote(price, instrument.currency, bond=instrument.kind == "bond"), chosen))
             if when:
                 cells.append(Cell(to_msk(moment).strftime("%d.%m.%y %H:%M") if moment else DASH, chosen))
             body.append(cells)

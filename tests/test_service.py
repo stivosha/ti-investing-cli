@@ -440,3 +440,9 @@ def test_a_board_without_candles_keeps_its_price(service, fake, monkeypatch):
     monkeypatch.setattr(fake, "handle", broken)
     (quote,) = service.quotes([service.resolve("SBER")])
     assert quote.price == Decimal("301.2") and quote.previous_close is None and quote.change is None
+
+
+def test_a_bonds_chart_says_how_much_one_of_its_units_is(service, fake):
+    bond = service.chart(service.resolve("SU26207RMFS4"), period=timedelta(days=10))
+    assert bond.unit == Decimal(10)  # its candles are in percent of a nominal of 1 000 ₽
+    assert service.chart(service.resolve("SBER"), period=timedelta(days=10)).unit is None  # a share's are in money
